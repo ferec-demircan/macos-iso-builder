@@ -1,0 +1,31 @@
+name: Split ISO to draft release v2
+on: workflow_dispatch
+permissions:
+  contents: write
+  actions: read
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Stream artifact into parts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          id=$(gh api repos/ferec-demircan/macos-iso-builder/actions/runs/49968912432/artifacts --jq '.artifacts[0].id')
+          echo "artifact id: $id"
+          mkdir -p /tmp/parts
+          curl -sS -L --fail -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/ferec-demircan/macos-iso-builder/actions/artifacts/$id/zip" | tee >(sha256sum > /tmp/sha.txt) | split -b 1900M -d -a 2 - /tmp/parts/macOS_Sequoia.iso.part
+          sleep 3
+          cat /tmp/sha.txt
+          ls -lh /tmp/parts
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create iso-parts --draft --target "${{ github.sha }}" --title "macOS Sequoia ISO parts" --notes "Split parts (draft). sha256 of whole ISO: $(cat /tmp/sha.txt)" /tmp/parts/*
